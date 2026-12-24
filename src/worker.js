@@ -57,6 +57,45 @@ export default {
       return json({ error: 'method-not-allowed' }, 405);
     }
 
+    if (url.pathname === '/api/captions') {
+      const json = (body, status = 200) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+        });
+      if (!env.GREETING_KV) return json({ error: 'kv-not-bound' }, 501);
+      if (request.method === 'GET') {
+        const raw = await env.GREETING_KV.get('captions');
+        let captions = null;
+        try {
+          captions = raw ? JSON.parse(raw) : null;
+        } catch {}
+        return json({ captions: Array.isArray(captions) ? captions : null });
+      }
+      if (request.method === 'POST') {
+        let input;
+        try {
+          input = await request.json();
+        } catch {
+          return json({ error: 'bad-request' }, 400);
+        }
+        if (!env.ADMIN_PASSWORD || input?.password !== env.ADMIN_PASSWORD) {
+          return json({ error: 'unauthorized' }, 401);
+        }
+        if (!Array.isArray(input.captions) || input.captions.length > 8) {
+          return json({ error: 'bad-request' }, 400);
+        }
+        const captions = input.captions.map((caption) =>
+          typeof caption === 'string'
+            ? caption.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 20)
+            : null,
+        );
+        await env.GREETING_KV.put('captions', JSON.stringify(captions));
+        return json({ captions });
+      }
+      return json({ error: 'method-not-allowed' }, 405);
+    }
+
     if (url.pathname.startsWith('/api/share')) {
       return new Response(JSON.stringify({ error: 'share-not-enabled' }), {
         status: 501,
