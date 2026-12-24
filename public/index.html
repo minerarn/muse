@@ -26,6 +26,38 @@
     font-size: 11px; letter-spacing: .24em; color: rgba(165,190,230,.55);
     opacity: 0; animation: fadeIn 2s ease 6.2s forwards;
   }
+
+  #formulaCard {
+    position: fixed; left: 50%; bottom: 5.5vh; z-index: 6;
+    transform: translate(-50%, 24px) scale(.96);
+    width: min(460px, calc(100vw - 36px));
+    padding: 22px 26px 18px; text-align: center;
+    background: rgba(8, 15, 32, .82);
+    border: 1px solid rgba(201, 162, 77, .45);
+    border-radius: 18px;
+    box-shadow: 0 18px 60px rgba(0,0,0,.55), inset 0 0 40px rgba(80,120,200,.07);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    opacity: 0; pointer-events: none;
+    transition: opacity .45s ease, transform .45s cubic-bezier(.2,.9,.3,1.25);
+  }
+  #formulaCard.show { opacity: 1; transform: translate(-50%, 0) scale(1); pointer-events: auto; }
+  #formulaCard .field { font-size: 11px; letter-spacing: .4em; text-indent: .4em; color: #9fd8c9; }
+  #formulaCard .formula {
+    margin: 10px 0 6px; font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(30px, 7vw, 44px); font-weight: 600; color: #f0d9a0;
+    text-shadow: 0 0 26px rgba(240,217,160,.35); word-break: break-word;
+  }
+  #formulaCard .name { font-size: 15px; letter-spacing: .18em; color: #e8eef7; }
+  #formulaCard .desc { margin-top: 8px; font-size: 13px; line-height: 1.75; color: rgba(190,208,238,.88); }
+  #formulaCard .actions { margin-top: 14px; display: flex; gap: 10px; justify-content: center; }
+  #formulaCard button {
+    font: inherit; font-size: 12px; letter-spacing: .22em; text-indent: .22em;
+    padding: 8px 18px; border-radius: 999px; cursor: pointer;
+    color: #f0d9a0; background: rgba(201,162,77,.12);
+    border: 1px solid rgba(201,162,77,.5); transition: background .2s;
+  }
+  #formulaCard button:hover { background: rgba(201,162,77,.26); }
+  #formulaCard button.ghost { color: rgba(190,208,238,.8); border-color: rgba(140,170,220,.35); background: transparent; }
   @keyframes fadeIn { to { opacity: 1; } }
   #loading {
     position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
@@ -52,7 +84,18 @@
   <h1>圣诞快乐</h1>
   <p>MERRY CHRISTMAS</p>
 </div>
-<div class="hint">拖动旋转 · 滚轮缩放</div>
+<div class="hint">点击圣诞树 · 查看一个公式</div>
+
+<div id="formulaCard">
+  <div class="field" id="fcField"></div>
+  <div class="formula" id="fcFormula"></div>
+  <div class="name" id="fcName"></div>
+  <div class="desc" id="fcDesc"></div>
+  <div class="actions">
+    <button id="fcNext">换一个公式</button>
+    <button id="fcClose" class="ghost">关闭</button>
+  </div>
+</div>
 <div id="loading"><div class="flake">❄</div><p>公式正在汇聚</p></div>
 
 <script type="module">
@@ -151,7 +194,7 @@ const auroraUniforms = { uTime: { value: 0 }, uReveal: { value: 0 } };
         float edge = smoothstep(0.0, 0.18, x) * smoothstep(1.0, 0.82, x);
         vec3 col = mix(vec3(0.02, 0.5, 0.24), vec3(0.01, 0.42, 0.42), smoothstep(0.25, 0.62, v));
         col = mix(col, vec3(0.3, 0.08, 0.55), smoothstep(0.58, 0.98, v));
-        gl_FragColor = vec4(col, curtain * band * edge * 0.34 * uReveal);
+        gl_FragColor = vec4(col, curtain * band * edge * 0.22 * uReveal);
       }`
   });
   const aurora = new THREE.Mesh(new THREE.PlaneGeometry(120, 30, 96, 1), mat);
@@ -294,39 +337,30 @@ function trackFade(mat, targetOpacity) {
   treeGroup.add(stand);
 }
 
-/* dark foliage tiers so the tree reads as a tree, formulas live on them */
+/* only the SHAPE of the tree: faint contour rings, no inner tree body */
+let hitCone;
 {
-  const tierMat = trackFade(new THREE.MeshStandardMaterial({
-    color: 0x0e2e22, roughness: 1, flatShading: true
-  }), 0.96);
-  const tierMat2 = trackFade(new THREE.MeshStandardMaterial({
-    color: 0x123a2a, roughness: 1, flatShading: true
-  }), 0.96);
+  const ringMat = trackFade(new THREE.LineBasicMaterial({ color: 0x2e6f5e }), 0.5);
   for (let k = 0; k < 8; k++) {
-    const y = 0.95 + k * 0.88;
-    const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(treeRadius(y) * 0.97, 1.9, 26),
-      k % 2 ? tierMat : tierMat2
+    const y = 0.85 + k * 0.92;
+    const r = treeRadius(y) * 1.02;
+    const pts = [];
+    for (let i = 0; i <= 90; i++) {
+      const a = (i / 90) * Math.PI * 2;
+      pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+    }
+    const ring = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts), ringMat
     );
-    cone.position.y = y + 0.62;
-    treeGroup.add(cone);
+    treeGroup.add(ring);
   }
-  /* branch strokes reaching out of the tiers */
-  const pts = [];
-  for (let i = 0; i < 1100; i++) {
-    const t = Math.pow(Math.random(), 0.9);
-    const y = 0.75 + t * 7.0;
-    const a = i * 2.39996 + rand(-0.3, 0.3);
-    const r0 = treeRadius(y) * 0.25, r1 = treeRadius(y) * rand(0.98, 1.12);
-    pts.push(Math.cos(a) * r0, y + 0.35, Math.sin(a) * r0);
-    pts.push(Math.cos(a) * r1, y - rand(0.12, 0.34), Math.sin(a) * r1);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3));
-  const branches = new THREE.LineSegments(geo, trackFade(new THREE.LineBasicMaterial({
-    color: 0x1d5c40
-  }), 0.55));
-  treeGroup.add(branches);
+  /* invisible cone so clicks anywhere on the tree shape register */
+  hitCone = new THREE.Mesh(
+    new THREE.ConeGeometry(3.45, 7.9, 24),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })
+  );
+  hitCone.position.y = 4.45;
+  treeGroup.add(hitCone);
 }
 
 /* formula glyphs forming the visible skin of the tree */
@@ -337,45 +371,54 @@ const formulaUniforms = {
   uAtlas: { value: formulaAtlas() }
 };
 {
-  const COUNT = 3400;
+  const positions = [];
+  /* five slow spiral strands wrapping the silhouette */
+  for (let strand = 0; strand < 5; strand++) {
+    const offset = (strand / 5) * Math.PI * 2;
+    for (let i = 0; i < 74; i++) {
+      const t = i / 73;
+      const y = 0.7 + t * 7.1;
+      const a = offset + t * Math.PI * 2 * 2.15 + rand(-0.05, 0.05);
+      const r = treeRadius(y) * rand(0.99, 1.06);
+      positions.push([Math.cos(a) * r, y, Math.sin(a) * r, t]);
+    }
+  }
+  /* sparse tier rings */
+  for (let k = 0; k < 7; k++) {
+    const y = 1.05 + k * 1.02;
+    const r = treeRadius(y) * 1.03;
+    const n = 26 - k * 2;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + k * 0.35 + rand(-0.06, 0.06);
+      positions.push([Math.cos(a) * r, y + rand(-0.05, 0.05), Math.sin(a) * r, (y - 0.7) / 7.1]);
+    }
+  }
+  const COUNT = positions.length;
   const target = new Float32Array(COUNT * 3);
   const start = new Float32Array(COUNT * 3);
   const color = new Float32Array(COUNT * 3);
   const meta = new Float32Array(COUNT * 4); /* delay, size, phase, cell */
   const palette = [
-    new THREE.Color(0xf0d9a0), /* chalk gold */
-    new THREE.Color(0x9fd8c9), /* mint */
-    new THREE.Color(0xa8c6f0), /* soft blue */
-    new THREE.Color(0xd8c2f0), /* lavender */
-    new THREE.Color(0xe8eef7), /* chalk white, used sparingly */
-    new THREE.Color(0xf2b8a0)  /* warm peach */
+    new THREE.Color(0xf0d9a0),
+    new THREE.Color(0x9fd8c9),
+    new THREE.Color(0xa8c6f0),
+    new THREE.Color(0xd8c2f0)
   ];
-  const weights = [0.26, 0.22, 0.22, 0.14, 0.08, 0.08];
-  function weightedColor() {
-    let r = Math.random();
-    for (let i = 0; i < palette.length; i++) {
-      r -= weights[i];
-      if (r <= 0) return palette[i];
-    }
-    return palette[0];
-  }
   for (let i = 0; i < COUNT; i++) {
-    const t = Math.pow(Math.random(), 0.94);
-    const y = 0.62 + t * 7.25;
-    const rr = treeRadius(y) * rand(0.94, 1.1);
-    const a = i * 2.39996 + rand(-0.4, 0.4);
-    target[i * 3] = Math.cos(a) * rr;
-    target[i * 3 + 1] = y + rand(-0.09, 0.09);
-    target[i * 3 + 2] = Math.sin(a) * rr;
-    const sa = a + rand(1.8, 3.8);
-    const sr = rr + rand(2.6, 7.5);
+    const [x, y, z, t] = positions[i];
+    target[i * 3] = x;
+    target[i * 3 + 1] = y;
+    target[i * 3 + 2] = z;
+    const a = Math.atan2(z, x);
+    const sa = a + rand(1.6, 3.2);
+    const sr = Math.hypot(x, z) + rand(2.2, 6.0);
     start[i * 3] = Math.cos(sa) * sr;
-    start[i * 3 + 1] = rand(0.2, 4.2);
+    start[i * 3 + 1] = rand(0.4, 4.0);
     start[i * 3 + 2] = Math.sin(sa) * sr;
-    const c = weightedColor().clone().multiplyScalar(rand(0.72, 1.08));
+    const c = palette[i % palette.length].clone().multiplyScalar(rand(0.8, 1.05));
     color[i * 3] = c.r; color[i * 3 + 1] = c.g; color[i * 3 + 2] = c.b;
-    meta[i * 4] = t * 0.55 + Math.random() * 0.3;
-    meta[i * 4 + 1] = rand(0.72, 1.5);
+    meta[i * 4] = t * 0.55 + Math.random() * 0.25;
+    meta[i * 4 + 1] = rand(1.05, 1.75);
     meta[i * 4 + 2] = rand(0, Math.PI * 2);
     meta[i * 4 + 3] = Math.floor(Math.random() * FORMULAS.length);
   }
@@ -456,40 +499,6 @@ const ribbons = [];
   treeGroup.add(spiral);
   ribbons.push(spiral);
 }
-function elementBadge(symbol, colorHex) {
-  const c = document.createElement('canvas'); c.width = c.height = 160;
-  const g = c.getContext('2d');
-  const col = '#' + colorHex.toString(16).padStart(6, '0');
-  g.beginPath(); g.arc(80, 80, 62, 0, Math.PI * 2);
-  g.fillStyle = col; g.fill();
-  g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.75)'; g.stroke();
-  g.fillStyle = '#10182b';
-  g.font = '700 58px Georgia, serif';
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(symbol, 80, 84);
-  const tex = new THREE.CanvasTexture(c);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: tex, transparent: true, opacity: 0, depthWrite: false
-  }));
-  sp.scale.setScalar(0.52);
-  return sp;
-}
-const badges = [];
-{
-  const specs = [
-    ['H', 0xf2f5fa, 6.1, 0.8], ['O', 0xe05252, 5.4, 2.7], ['Na', 0x9b7ede, 4.3, 1.3],
-    ['C', 0x8a93a6, 3.5, 5.2], ['Fe', 0xd98a4b, 2.6, 4.1], ['Au', 0xf0c24d, 6.7, 3.6],
-    ['Cl', 0x4fc97a, 1.8, 0.3], ['He', 0xf2d8e8, 4.9, 5.9]
-  ];
-  for (const [symbol, color, y, a] of specs) {
-    const badge = elementBadge(symbol, color);
-    const r = treeRadius(y) * 1.12 + 0.1;
-    badge.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
-    treeGroup.add(badge);
-    badges.push(badge);
-  }
-}
-
 /* golden star, kept warm rather than white-hot */
 const starGroup = new THREE.Group();
 {
@@ -603,14 +612,14 @@ function snowflakeTexture(variant) {
 const flakes = [];
 {
   const textures = [0, 1, 2, 3, 4, 5].map(snowflakeTexture);
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 72; i++) {
     const big = Math.random() < 0.2;
     const mat = new THREE.SpriteMaterial({
       map: pick(textures), transparent: true, depthWrite: false,
-      opacity: rand(0.3, 0.85), rotation: rand(0, Math.PI * 2)
+      opacity: rand(0.22, 0.62), rotation: rand(0, Math.PI * 2)
     });
     const sp = new THREE.Sprite(mat);
-    sp.scale.setScalar(big ? rand(0.8, 1.5) : rand(0.26, 0.66));
+    sp.scale.setScalar(big ? rand(0.65, 1.15) : rand(0.22, 0.5));
     sp.position.set(rand(-16, 16), rand(0, 14), rand(-8, 8));
     scene.add(sp);
     flakes.push({
@@ -619,6 +628,100 @@ const flakes = [];
     });
   }
 }
+
+
+/* ---------- click the tree: one specific formula appears ---------- */
+const FORMULA_CARDS = [
+  { field: '物理学', formula: 'E = mc²', name: '质能方程 · 爱因斯坦',
+    desc: '质量与能量可以互相转化。c 是光速，约每秒 30 万公里；极小的质量，也蕴含着巨大的能量。' },
+  { field: '数学', formula: 'a² + b² = c²', name: '勾股定理',
+    desc: '直角三角形两条直角边的平方和，等于斜边的平方。两千多年前就被发现，至今仍是几何的基石。' },
+  { field: '数学', formula: 'e^{iπ} + 1 = 0', name: '欧拉恒等式',
+    desc: '五个最重要的常数 e、i、π、1、0 被一个等式连在一起，被誉为数学中最美的公式。' },
+  { field: '物理学', formula: 'F = ma', name: '牛顿第二定律',
+    desc: '力等于质量乘以加速度。推一个物体越用力、物体越轻，它加速得就越快。' },
+  { field: '化学', formula: '2H₂ + O₂ → 2H₂O', name: '氢气燃烧生成水',
+    desc: '两个氢分子与一个氧分子反应，生成两个水分子。火箭发动机烧的正是这个反应。' },
+  { field: '物理学', formula: 'PV = nRT', name: '理想气体状态方程',
+    desc: '气体的压强、体积、物质的量与温度之间的关系。气球受热膨胀，背后就是它。' },
+  { field: '数学', formula: '∫ₐᵇ f(x) dx = F(b) − F(a)', name: '牛顿—莱布尼茨公式',
+    desc: '积分与导数互为逆运算。求曲线下的面积，只需找到原函数在两端的值相减。' },
+  { field: '物理学', formula: 'F = G·m₁m₂ / r²', name: '万有引力定律 · 牛顿',
+    desc: '任意两个有质量的物体都互相吸引，距离越远引力越弱。苹果落地与行星绕日，遵循同一条规律。' },
+  { field: '化学', formula: 'pH = −log₁₀[H⁺]', name: '酸碱度定义',
+    desc: 'pH 衡量溶液的酸碱性：小于 7 为酸性，大于 7 为碱性。每差 1，氢离子浓度差 10 倍。' },
+  { field: '物理学', formula: 'Δx · Δp ≥ ħ / 2', name: '不确定性原理 · 海森堡',
+    desc: '粒子的位置和动量不能同时被精确知道。这不是测量技术的限制，而是自然本身的规律。' },
+  { field: '数学', formula: 'sin²θ + cos²θ = 1', name: '三角恒等式',
+    desc: '同一个角的正弦平方加余弦平方恒等于 1，它来自单位圆上的勾股定理。' },
+  { field: '化学', formula: 'C₆H₁₂O₆', name: '葡萄糖',
+    desc: '生命的能量货币。植物靠光合作用制造它，我们的身体靠呼吸作用分解它、释放能量。' },
+  { field: '物理学', formula: 'E = hf', name: '普朗克公式',
+    desc: '光的能量是一份一份的，每份能量等于普朗克常数 h 乘以频率 f。量子力学的起点。' },
+  { field: '数学', formula: 'x = (−b ± √Δ) / 2a', name: '一元二次方程求根公式',
+    desc: '只要知道系数 a、b、c，就能直接算出方程 ax²+bx+c=0 的两个根。' },
+  { field: '化学', formula: 'H₂O', name: '水',
+    desc: '两个氢原子与一个氧原子组成的分子。地球表面约 71% 被它覆盖，一切已知生命都离不开它。' },
+  { field: '物理学', formula: 'λ = h / p', name: '德布罗意波长',
+    desc: '一切运动的粒子都伴随着波。电子显微镜正是利用电子的波动性，看见比光学显微镜更小的世界。' },
+  { field: '数学', formula: 'lim (1 + 1/n)ⁿ = e', name: '自然常数 e 的定义',
+    desc: '当 n 趋于无穷时，这个式子趋近于 e ≈ 2.71828，它是自然增长与复利的数学核心。' },
+  { field: '化学', formula: 'NaCl', name: '氯化钠 · 食盐',
+    desc: '钠离子与氯离子以 1:1 结合成晶体。看似平常，却是维持人体电解质平衡的必需品。' }
+];
+const card = document.getElementById('formulaCard');
+let lastCardIndex = -1;
+function showFormula() {
+  let i;
+  do { i = Math.floor(Math.random() * FORMULA_CARDS.length); } while (i === lastCardIndex);
+  lastCardIndex = i;
+  const item = FORMULA_CARDS[i];
+  document.getElementById('fcField').textContent = item.field;
+  document.getElementById('fcFormula').textContent = item.formula;
+  document.getElementById('fcName').textContent = item.name;
+  document.getElementById('fcDesc').textContent = item.desc;
+  card.classList.remove('show');
+  void card.offsetWidth;
+  card.classList.add('show');
+  return item;
+}
+document.getElementById('fcNext').addEventListener('click', showFormula);
+document.getElementById('fcClose').addEventListener('click', () => card.classList.remove('show'));
+
+/* a copy of the formula floats up from where you clicked */
+const floaters = [];
+function floatFormula(text, origin) {
+  const c = document.createElement('canvas'); c.width = 640; c.height = 160;
+  const g = c.getContext('2d');
+  g.font = '600 72px Georgia, "Times New Roman", serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(240,217,160,.9)'; g.shadowBlur = 26;
+  g.fillStyle = '#f6e3ae';
+  g.fillText(text, 320, 80);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false
+  }));
+  sp.scale.set(3.4, 0.85, 1);
+  sp.position.copy(origin);
+  scene.add(sp);
+  floaters.push({ sp, life: 0 });
+}
+const raycaster = new THREE.Raycaster();
+let downAt = null;
+canvas.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY, performance.now()]; });
+canvas.addEventListener('pointerup', e => {
+  if (!downAt) return;
+  const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
+  const dt = performance.now() - downAt[2];
+  downAt = null;
+  if (moved > 6 || dt > 400) return;
+  const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hit = raycaster.intersectObject(hitCone)[0];
+  if (!hit) return;
+  const item = showFormula();
+  floatFormula(item.formula, hit.point.clone().add(new THREE.Vector3(0, 0.3, 0.6)));
+});
 
 /* ---------- animation ---------- */
 const clock = new THREE.Clock();
@@ -645,7 +748,6 @@ function animate() {
 
   const formed = easeOut(clamp01((t - 0.6) / 4.2));
   for (const m of fadeMats) m.opacity = m.userData.targetOpacity * formed;
-  for (const b of badges) b.material.opacity = easeOut(clamp01((t - 3.8) / 2.2));
   const starT = easeOut(clamp01((t - 4.6) / 1.8));
   starGroup.getObjectByName('halo').material.opacity = 0.5 * starT;
   starGroup.scale.setScalar(0.45 + 0.55 * starT);
@@ -677,6 +779,23 @@ function animate() {
     if (f.sp.position.y < -0.6) {
       f.sp.position.y = rand(12, 15);
       f.x0 = rand(-16, 16);
+    }
+  }
+
+
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i];
+    f.life += dt;
+    f.sp.position.y += dt * 0.85;
+    const k = f.life / 2.8;
+    f.sp.material.opacity = k < 0.18 ? k / 0.18 : Math.max(0, 1 - (k - 0.18) / 0.82);
+    const grow = 1 + f.life * 0.16;
+    f.sp.scale.set(3.4 * grow, 0.85 * grow, 1);
+    if (f.life > 2.8) {
+      scene.remove(f.sp);
+      f.sp.material.map.dispose();
+      f.sp.material.dispose();
+      floaters.splice(i, 1);
     }
   }
 
