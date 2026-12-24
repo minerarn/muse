@@ -26,6 +26,37 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname === '/api/greeting') {
+      const json = (body, status = 200) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+        });
+      if (!env.GREETING_KV) return json({ error: 'kv-not-bound' }, 501);
+      if (request.method === 'GET') {
+        const greeting = (await env.GREETING_KV.get('greeting')) ?? '';
+        return json({ greeting });
+      }
+      if (request.method === 'POST') {
+        let input;
+        try {
+          input = await request.json();
+        } catch {
+          return json({ error: 'bad-request' }, 400);
+        }
+        if (!env.ADMIN_PASSWORD || input?.password !== env.ADMIN_PASSWORD) {
+          return json({ error: 'unauthorized' }, 401);
+        }
+        const greeting =
+          typeof input.greeting === 'string'
+            ? input.greeting.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 30)
+            : '';
+        await env.GREETING_KV.put('greeting', greeting);
+        return json({ greeting });
+      }
+      return json({ error: 'method-not-allowed' }, 405);
+    }
+
     if (url.pathname.startsWith('/api/share')) {
       return new Response(JSON.stringify({ error: 'share-not-enabled' }), {
         status: 501,

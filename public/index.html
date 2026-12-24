@@ -2204,10 +2204,78 @@ void main() {
     greeting.hidden = !text;
   };
   ready.then(() => showGreeting(tidy(recall(GREETING))));
+
+  // 站长祝福语：存在服务器 KV 里，所有访客打开网站都能看到。
+  // 打开过 ?admin 的设备是站长设备，改完祝福语会同步到服务器（需口令）；
+  // 普通访客改的祝福语只留在自己浏览器，刷新后仍显示站长的。
+  const ADMIN = 'xmas-admin';
+  const ADMIN_PASSWORD = 'xmas-admin-password';
+  try {
+    if (new URLSearchParams(location.search).has('admin')) localStorage.setItem(ADMIN, '1');
+  } catch {}
+  const isAdmin = () => {
+    try {
+      return localStorage.getItem(ADMIN) === '1';
+    } catch {
+      return false;
+    }
+  };
+  let syncedGreeting = null;
+  if (online && !giftId && !embedded) {
+    fetch('/api/greeting')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (!data || typeof data.greeting !== 'string') return;
+        syncedGreeting = tidy(data.greeting);
+        remember(GREETING, syncedGreeting);
+        showGreeting(syncedGreeting);
+      })
+      .catch(() => {});
+  }
+  const syncGreeting = async () => {
+    if (!online || giftId || embedded || !isAdmin()) return;
+    const text = tidy(recall(GREETING));
+    if (text === syncedGreeting) return;
+    let password = null;
+    try {
+      password = localStorage.getItem(ADMIN_PASSWORD);
+    } catch {}
+    if (!password) {
+      password = prompt('输入管理口令，把祝福语同步给所有访客');
+      if (!password) return;
+    }
+    try {
+      const response = await fetch('/api/greeting', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ greeting: text, password }),
+      });
+      if (response.status === 401) {
+        try {
+          localStorage.removeItem(ADMIN_PASSWORD);
+        } catch {}
+        note('口令不对，祝福语没有同步');
+        return;
+      }
+      if (!response.ok) throw new Error('sync ' + response.status);
+      try {
+        localStorage.setItem(ADMIN_PASSWORD, password);
+      } catch {}
+      syncedGreeting = text;
+      note('祝福语已同步，访客打开网站就能看到');
+    } catch {
+      note('祝福语同步失败，检查网络后再试');
+    }
+  };
+
   const writing = (open) => {
     if (!tree || !greetingInput) return;
     tree.toggleAttribute('data-writing', open);
-    if (!open) return greetingInput.blur();
+    if (!open) {
+      greetingInput.blur();
+      syncGreeting();
+      return;
+    }
     tree.querySelector('[popover]:popover-open')?.hidePopover();
     greetingInput.value = tidy(recall(GREETING));
     greetingInput.focus();
